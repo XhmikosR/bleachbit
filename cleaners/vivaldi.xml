@@ -112,7 +112,7 @@ Tested with Vivaldi 6.x on Windows 10/11, Linux and macOS.
     <label>Site data</label>
     <description>Delete LocalStorage, IndexedDB, and other data stored by websites</description>
     <action command="delete" search="walk.all" path="$$profile$$/File System"/>
-    <action command="delete" search="walk.all" path="$$profile$$/IndexedDB"/>
+    <action command="site.data" search="glob" path="$$profile$$/IndexedDB/*"/>
     <action command="delete" search="walk.all" path="$$profile$$/Local Storage"/>
     <action command="delete" search="walk.all" path="$$profile$$/Service Worker"/>
     <action command="delete" search="walk.all" path="$$profile$$/WebStorage"/>

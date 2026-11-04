@@ -265,8 +265,12 @@ class FileActionProvider(ActionProvider):
 
             yield path, top
 
-    def _get_paths(self):
-        """Yield (path, top) per path found, top being the directory walked"""
+    def _get_paths(self, walk_dir=None):
+        """Yield (path, top) per path found, top being the directory walked
+
+        With walk_dir, walk that one directory like search="walk.all"
+        instead of running the action's own search.
+        """
 
         def top_for(path, pattern, pinned=None):
             """Return (path, top) for a by-name match, or None to skip it
@@ -457,6 +461,10 @@ class FileActionProvider(ActionProvider):
             yield from get_walk_all(top)
             if os.path.exists(top):
                 yield top, None
+
+        if walk_dir is not None:
+            yield from walk(walk_dir, walk_dir, True)
+            return
 
         if 'deep' == self.search:
             return
@@ -740,6 +748,44 @@ class Json(FileActionProvider):
     def get_commands(self):
         for path, top in self.get_paths_with_top():
             yield Command.Json(path, self.address, top=top)
+
+
+class SiteData(FileActionProvider):
+
+    """Delete per-origin site storage, except for sites in the keep list
+
+    Use with search="glob" on the origin folders: storage/default/http*
+    in a Firefox profile, or IndexedDB/* in a Chromium profile. The
+    folder name holds the origin, so the cookie keep list protects a
+    site's LocalStorage and IndexedDB too.
+
+    Each folder is walked like search="walk.all", so what is deleted in
+    it gets the same pinned top.
+    """
+    action_key = 'site.data'
+
+    def get_commands(self):
+        try:
+            keep_list = load_keep_list()
+        except (OSError, ValueError) as e:
+            # Same as cookies: leave the site data alone and count an error
+            keep_path = os.path.join(bleachbit.options_dir,
+                                     CookieMod.COOKIE_KEEP_LIST_FILENAME)
+            yield Command.Fail(
+                f'Site data was not cleaned because the keep list cannot be read: {keep_path}: {e}')
+            return
+
+        for path, top in self.get_paths_with_top():
+            origin = CookieMod.storage_origin(path)
+            if origin and keep_list and \
+                    CookieMod.origin_in_keep_list(origin, keep_list):
+                yield Command.Keep(path)
+                continue
+            # Delete a link (or junction) itself, not what it points to
+            if os.path.isdir(path) and not os.path.islink(path):
+                for child, child_top in self._get_paths(walk_dir=path):
+                    yield Command.Delete(child, top=child_top)
+            yield Command.Delete(path, top=top)
 
 
 class MozillaUrlHistory(FileActionProvider):
