@@ -43,25 +43,25 @@ $themes_dir = Join-Path $python_home "share\themes"
 $python_exists = Test-Path "$python_home\python.exe"
 # location of this .ps1 script
 $script_dir = Split-Path -Parent $MyInvocation.MyCommand.Path
-$base_download_url = "https://github.com/bleachbit/pygtkwin/releases/download/v2026-12-24"
+$base_download_url = "https://github.com/XhmikosR/pygtkwin/releases/download/v2026-12-27-b1-ltcg"
 $arch_info = @{
     x86 = @{
         Bits = '32'
         Wheel = 'win32'
         Crt = "$env:SystemRoot\SysWOW64\vcruntime140.dll"
-        GtkSha256 = '476b0e00b32d3c5a15c383c54c5d761cbadcad8207c5e10b4616c64ab0938eca'
-        PyGObjectSha256 = '2f2c3b543c87ca26ef87206a20f771ea319bcc7e58f30cc732412e06a74c0bdb'
+        GtkSha256 = '7daf45c5dbc4e7840e5494e03822645b18eeaeaa62a66882e3880298bd370c97'
+        PyGObjectSha256 = '1a9a5c79b6c5bdeff1acb71d9a9cf6981766af3b3662bfdaa2334148a582e9b5'
     }
     x64 = @{
         Bits = '64'
         Wheel = 'win_amd64'
         # Only the x64 redistributable has this DLL
         Crt = "$env:SystemRoot\System32\vcruntime140_1.dll"
-        GtkSha256 = '6d0d43a2b24e598c66cd0af68470902ab237d9013efac69f4a94e736148fe4cb'
-        PyGObjectSha256 = 'aaa3b1d26122c4db7cd14ba8eb96c1b6fc0fccc116a33d3a8bad80373ac4dcb0'
+        GtkSha256 = '267371582481b7dd93437bbdea0e3f2163da2019ccc2dae2244c2bb745776c02'
+        PyGObjectSha256 = '5b5f9d5021272dfdf713e6f990db3a835de4dc9356a4a57809e749e0029638cb'
     }
 }[$Arch]
-$themes_sha256 = 'f01412cc1104994f00f7e486f63f65b13b2e3e4efe5254fc8de6c92cba00cbeb'
+$themes_sha256 = 'ead4ae30e42820dc8665bb5d435380270c600450ea9ca9640efc31aa24cd90a9'
 
 function Assert-FileHash($Path, $Expected) {
     $actual = (Get-FileHash -Path $Path -Algorithm SHA256).Hash
