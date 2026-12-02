@@ -43,25 +43,25 @@ $themes_dir = Join-Path $python_home "share\themes"
 $python_exists = Test-Path "$python_home\python.exe"
 # location of this .ps1 script
 $script_dir = Split-Path -Parent $MyInvocation.MyCommand.Path
-$base_download_url = "https://github.com/bleachbit/pygtkwin/releases/download/v2026-12-01/"
+$base_download_url = "https://github.com/XhmikosR/pygtkwin/releases/download/v2026-12-10-b1-python314/"
 $arch_info = @{
     x86 = @{
         Bits = '32'
         Wheel = 'win32'
         Crt = "$env:SystemRoot\SysWOW64\vcruntime140.dll"
-        GtkSha256 = 'b49f62b2e66bae23c20d18b1c6df6a46d46541b5afb5c3fddb75eaf6f3245637'
-        PyGObjectSha256 = '6e39d12f8c345fc52cb5049078a95edd96ef47860debc7eadd14ab0c399a262f'
+        GtkSha256 = '1b59ada232b184c29af983ec8a125aa644e94ae946d7d242776a60741b4e72e4'
+        PyGObjectSha256 = '857cf2eea41d799e32aabdebc525e14e7c8455e7e38b347231f16c8c29eb39a4'
     }
     x64 = @{
         Bits = '64'
         Wheel = 'win_amd64'
         # Only the x64 redistributable has this DLL
         Crt = "$env:SystemRoot\System32\vcruntime140_1.dll"
-        GtkSha256 = 'ccd16bbb151c417cf69c330e5a74be6edb273cd1ed87a32fc3be979e323aefd1'
-        PyGObjectSha256 = '59f975d541ac760dc4d4ea24d5af1ca878e9c9f51bb4c13d06898b2381d3d169'
+        GtkSha256 = 'b945685ba1e07527eb915da8c91bd2ce7b6e554770951e6e84231a920a8a384f'
+        PyGObjectSha256 = 'cdd6546c8f2c424b55fc3c4ad50185d7389125d5cb3028bf733da45fdd3f3634'
     }
 }[$Arch]
-$themes_sha256 = '5c3b5c09f8890ea7e019392c3f0e3745d18906e34be17dfe1d5a045314116740'
+$themes_sha256 = 'a33762f8469d7e14bb8dff8be7aecfa08a87e72441221c231e726095dc5d905f'
 
 function Assert-FileHash($Path, $Expected) {
     $actual = (Get-FileHash -Path $Path -Algorithm SHA256).Hash
@@ -269,7 +269,7 @@ if (-not $python_exists) {
     }
 }
 
-$PYGOBJECT_FN = "pygobject-3.58.1-cp312-cp312-$($arch_info.Wheel).whl"
+$PYGOBJECT_FN = "pygobject-3.58.1-cp314-cp314-$($arch_info.Wheel).whl"
 if (-not (Test-Path $PYGOBJECT_FN)) {
     Write-Host "Downloading PyGObject..."
     Invoke-WebRequest -Uri "$base_download_url/$PYGOBJECT_FN" -OutFile "$PYGOBJECT_FN"
