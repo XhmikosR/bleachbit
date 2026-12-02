@@ -43,25 +43,25 @@ $themes_dir = Join-Path $python_home "share\themes"
 $python_exists = Test-Path "$python_home\python.exe"
 # location of this .ps1 script
 $script_dir = Split-Path -Parent $MyInvocation.MyCommand.Path
-$base_download_url = "https://github.com/bleachbit/pygtkwin/releases/download/v2026-12-01/"
+$base_download_url = "https://github.com/XhmikosR/pygtkwin/releases/download/v2026-12-03-b1-python314/"
 $arch_info = @{
     x86 = @{
         Bits = '32'
         Wheel = 'win32'
         Crt = "$env:SystemRoot\SysWOW64\vcruntime140.dll"
-        GtkSha256 = 'b49f62b2e66bae23c20d18b1c6df6a46d46541b5afb5c3fddb75eaf6f3245637'
-        PyGObjectSha256 = '6e39d12f8c345fc52cb5049078a95edd96ef47860debc7eadd14ab0c399a262f'
+        GtkSha256 = '3b128b462fb23aff2c86c16f8dd0a4836d5148e2a1d4c40320763fbf6dd127e8'
+        PyGObjectSha256 = '00916d221395659bb8f07712ccf5f794785743fcdf67cf0c349ff80ec0304102'
     }
     x64 = @{
         Bits = '64'
         Wheel = 'win_amd64'
         # Only the x64 redistributable has this DLL
         Crt = "$env:SystemRoot\System32\vcruntime140_1.dll"
-        GtkSha256 = 'ccd16bbb151c417cf69c330e5a74be6edb273cd1ed87a32fc3be979e323aefd1'
-        PyGObjectSha256 = '59f975d541ac760dc4d4ea24d5af1ca878e9c9f51bb4c13d06898b2381d3d169'
+        GtkSha256 = '26c5cbfd832a136dbe243967a9e23e76982a275cebe5d6652aad0b952f00166f'
+        PyGObjectSha256 = '741cafa563ed7a398ccfdd0d8a704fc3295ec0fa45a89f9ebcda7cb761084fe1'
     }
 }[$Arch]
-$themes_sha256 = '5c3b5c09f8890ea7e019392c3f0e3745d18906e34be17dfe1d5a045314116740'
+$themes_sha256 = 'bfe15c189af26c5b315bc51afb341fad7bea9cabfde1d5d8ae75e305d374b4b3'
 
 function Assert-FileHash($Path, $Expected) {
     $actual = (Get-FileHash -Path $Path -Algorithm SHA256).Hash
@@ -213,10 +213,10 @@ if (Test-Path "gtk-themes") {
 
 # psutil 7.1.2 stopped providing 32-bit wheels.
 # It needs MSVC++ with the python3.lib.
-Write-Host "Copying python312.lib..."
+Write-Host "Copying python314.lib..."
 New-Item -ItemType Directory -Path "$python_home\libs" -Force
 $pylibdest = "$python_home\libs\python3.lib"
-Copy-Item -Path "$root_dir\lib\python312.lib" -Destination $pylibdest
+Copy-Item -Path "$root_dir\lib\python314.lib" -Destination $pylibdest
 Get-ChildItem -Path $pylibdest | Format-List -Property Name, Length
 
 # Install pip packages
@@ -229,7 +229,7 @@ if (-not $python_exists) {
     }
 }
 
-$PYGOBJECT_FN = "pygobject-3.58.1-cp312-cp312-$($arch_info.Wheel).whl"
+$PYGOBJECT_FN = "pygobject-3.58.1-cp314-cp314-$($arch_info.Wheel).whl"
 if (-not (Test-Path $PYGOBJECT_FN)) {
     Write-Host "Downloading PyGObject..."
     Invoke-WebRequest -Uri "$base_download_url/$PYGOBJECT_FN" -OutFile "$PYGOBJECT_FN"
