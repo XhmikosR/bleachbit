@@ -1097,6 +1097,64 @@ expert_mode = True
             o.cancel_pending_flush()
             o.close()
 
+    def test_save_keeps_what_another_instance_saved(self):
+        """A save does not put back settings another instance has changed"""
+        keep = self.mkdtemp()
+        self._write_private_options_file(
+            '[bleachbit]\n\n[tree]\nfirefox.cache = True\n\n')
+        first = bleachbit.Options.Options()
+        second = bleachbit.Options.Options()
+        try:
+            first.set_whitelist_paths([('folder', keep)])
+            first.set_list('shred_drives', [keep])
+            first.set('shred', True)
+            first.set_tree('firefox', 'cookies', True)
+            first.commit()
+            # Such as the confirmation box of a shred started from Explorer
+            second.set('delete_confirmation', False)
+            second.set_tree('firefox', 'cache', False)
+            second.set_list('shred_drives', [])
+            second.commit()
+        finally:
+            first.close()
+            second.close()
+        o = bleachbit.Options.Options()
+        try:
+            self.assertEqual(o.get_whitelist_paths(), [('folder', keep)])
+            self.assertTrue(o.get('shred'))
+            self.assertFalse(o.get('delete_confirmation'))
+            self.assertTrue(o.get_tree('firefox', 'cookies'))
+            self.assertFalse(o.config.has_option('tree', 'firefox.cache'))
+            # Both changed this list, so the later save has it
+            self.assertEqual(o.get_list('shred_drives'), [])
+        finally:
+            o.close()
+
+    def test_save_replaces_a_cut_file(self):
+        """Settings that may be cut short are replaced, not merged in"""
+        keep = self.mkdtemp()
+        seed = ('[bleachbit]\n\n[whitelist/paths]\n'
+                f'0_type = folder\n0_path = {keep}\n\n')
+        filename = self._write_private_options_file(seed)
+        # The last one ends like a whole file that has no keep list
+        for cut in ('', '[bleachbit]\n', '[bleachbit]\nshred = True\n\n'):
+            with self.subTest(cut=cut):
+                with open(filename, 'w', encoding='utf-8-sig') as handle:
+                    handle.write(seed)
+                o = bleachbit.Options.Options()
+                try:
+                    with open(filename, 'w', encoding='utf-8-sig') as handle:
+                        handle.write(cut)
+                    o.set('test_key', 'value')
+                    o.commit()
+                    self.assertEqual(o.get('shred'), cut.endswith('\n\n'))
+                finally:
+                    o.close()
+                with open(filename, 'r', encoding='utf-8-sig') as handle:
+                    saved = handle.read()
+                self.assertIn(f'0_path = {keep}', saved)
+                self.assertIn('test_key = value', saved)
+
     @common.skipUnlessWindows
     def test_unopenable_file_is_kept_on_windows(self):
         """A file the user cannot open is left alone instead of replaced"""

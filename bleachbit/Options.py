@@ -287,6 +287,42 @@ def _read_config_file(path):
                             errors='surrogateescape')
 
 
+def _sections(config):
+    """Return a copy of the sections of config and their options"""
+    # ConfigParser's own items() would mix the [DEFAULT] values in
+    # pylint: disable-next=protected-access
+    return {name: dict(values) for name, values in config._sections.items()}
+
+
+def _merge_sections(old, mine, theirs):
+    """Return theirs with the changes made from old to mine
+
+    A list is taken whole from one side, since its options are numbered.
+    """
+    merged = {}
+    for name in sorted(set(mine) | set(theirs)):
+        if mine.get(name) == old.get(name):
+            # A section they do not have stays: a file cut at the end of a
+            # section looks the same as one that never had the others
+            merged[name] = theirs.get(name, mine.get(name))
+        elif name not in mine:
+            continue
+        elif name not in theirs or name.startswith('list/') or \
+                name.endswith('/paths'):
+            merged[name] = mine[name]
+        else:
+            before = old.get(name, {})
+            merged[name] = dict(theirs[name])
+            for option in set(mine[name]) | set(before):
+                if mine[name].get(option) == before.get(option):
+                    continue
+                if option in mine[name]:
+                    merged[name][option] = mine[name][option]
+                else:
+                    merged[name].pop(option, None)
+    return merged
+
+
 def _file_stamp(path):
     """Return the time and size of a file, or None if there is none"""
     try:
@@ -494,6 +530,8 @@ class Options:
         self.old_version = None  # Store previous version in memory
         self.read_error = None  # why the file could not be read
         self._read_stamp = None
+        # The sections as last read from or written to the file
+        self._synced = {}
         self._dirty = False
         self._keep_file = False
         self._paused = False
@@ -565,6 +603,7 @@ class Options:
             return
         if not self.purged:
             self.__purge()
+        self.__merge_newer_file()
         self.__sort()
 
         try:
@@ -586,6 +625,42 @@ class Options:
         else:
             self._dirty = False
             self._read_stamp = _file_stamp(bleachbit.options_file)
+            self._synced = _sections(self.config)
+
+    def __merge_newer_file(self):
+        """Take over what another instance saved since the file was read
+
+        Writing this instance's copy of every setting would undo it, such
+        as a keep list entry added in the other window.
+        """
+        stamp = _file_stamp(bleachbit.options_file)
+        if stamp is None or stamp == self._read_stamp:
+            return
+        theirs = configparser.RawConfigParser(delimiters='=', strict=False)
+        theirs.optionxform = str
+        try:
+            with _read_config_file(bleachbit.options_file) as f:
+                text = f.read()
+            theirs.read_string(text, bleachbit.options_file)
+        except (OSError, ValueError, configparser.Error) as e:
+            logger.warning('Replacing the settings saved meanwhile, which '
+                           'cannot be read: %s', e)
+            return
+        if not text.endswith('\n\n'):
+            # Not as a save ends, so it may be cut off: replace it
+            return
+        logger.debug('Settings were saved meanwhile, keeping those changes')
+        merged = _merge_sections(
+            self._synced, _sections(self.config), _sections(theirs))
+        for section in self.config.sections():
+            self.config.remove_section(section)
+        for section, values in merged.items():
+            self.config.add_section(section)
+            for option, value in values.items():
+                self.config.set(section, option, value)
+        # Their file may be from before a preference existed
+        self.__fill_defaults()
+        self._paths_cache.clear()
 
     def __sort(self):
         """Sort sections and their keys so the file is easy to read
@@ -609,6 +684,11 @@ class Options:
         This way the file shows all preferences, not only the ones the
         user has changed.
         """
+        if self.__fill_defaults():
+            self.__schedule_flush()
+
+    def __fill_defaults(self):
+        """Set the missing preferences and return whether any was"""
         changed = False
         for option, meta in OPTION_DEFAULTS.items():
             if not _platform_allows(meta):
@@ -617,8 +697,7 @@ class Options:
                 continue
             self.config.set('bleachbit', option, str(meta['value']))
             changed = True
-        if changed:
-            self.__schedule_flush()
+        return changed
 
     def __purge(self):
         """Clear out obsolete data"""
@@ -985,6 +1064,9 @@ class Options:
 
             # set version
             self.set("version", bleachbit.APP_VERSION)
+            # After the defaults, which then do not count as changes that a
+            # save has to carry over settings another instance saved
+            self._synced = _sections(self.config)
 
     def pause_saving(self):
         """Save nothing, even at exit, until resume_saving()
