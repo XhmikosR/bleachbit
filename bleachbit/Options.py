@@ -28,6 +28,7 @@ import configparser
 import contextlib
 import errno
 import hashlib
+import io
 import json
 import logging
 import os
@@ -57,6 +58,9 @@ FLUSH_DELAY_SECS = 15.0  # decimal seconds
 # How long to wait for another instance that has the file open
 SHARE_TIMEOUT_SECS = 2.0
 _ERROR_SHARING_VIOLATION = 32
+# Added to the name of the settings file for the whole copy that is kept
+# while the file is rewritten in place
+_SAVE_COPY_SUFFIX = '.save.tmp'
 
 # Matches a Windows drive-letter key that lost its colon to ConfigParser
 _HASHPATH_DRIVE_RE = re.compile(r'^[a-z]\\')
@@ -260,6 +264,29 @@ def _open_config_read(path, *, binary=False, errors='surrogateescape'):
     return _wait_for_sharing(open_file)
 
 
+def _read_config_file(path):
+    """Return the settings in path as a text stream
+
+    A save that was cut short while rewriting the file in place left it
+    empty or without its end, which reads as settings without a keep list.
+    The whole copy that was written first stands in for it then.
+    """
+    with _open_config_read(path, binary=True) as f:
+        data = f.read()
+    try:
+        with _open_config_read(path + _SAVE_COPY_SUFFIX, binary=True) as f:
+            copy = f.read()
+    except OSError:
+        copy = None
+    # A file saved again since then is not the beginning of an older copy
+    if copy is not None and copy != data and copy.startswith(data):
+        logger.warning('The settings were not saved completely, reading the '
+                       'copy of them instead: %s', path + _SAVE_COPY_SUFFIX)
+        data = copy
+    return io.TextIOWrapper(io.BytesIO(data), encoding='utf-8-sig',
+                            errors='surrogateescape')
+
+
 def _file_stamp(path):
     """Return the time and size of a file, or None if there is none"""
     try:
@@ -333,7 +360,9 @@ def _replace_config_file(config, path, exists):
 
     Returns False instead of moving when the file exists on Windows: the
     replacement would take the writer's owner, and an elevated save would
-    lock the user out of a folder with an OWNER RIGHTS ACL.
+    lock the user out of a folder with an OWNER RIGHTS ACL. The same when
+    the move is refused. The temporary file is then left as the whole copy
+    for the caller, which rewrites path in place.
     """
     fd, temp_path = tempfile.mkstemp(
         prefix=os.path.basename(path) + '.', suffix='.tmp',
@@ -365,10 +394,19 @@ def _replace_config_file(config, path, exists):
                 raise OSError(errno.EPERM, 'cannot give the file to the user',
                               path)
             os.fsync(f.fileno())
-        if exists and IS_WINDOWS:
-            return False
-        os.replace(temp_path, path)
-        return True
+        if not (exists and IS_WINDOWS):
+            try:
+                os.replace(temp_path, path)
+                return True
+            except OSError as e:
+                # A bind mount on the file, or a file that is not ours in a
+                # sticky directory
+                if not exists or not (
+                        isinstance(e, PermissionError)
+                        or e.errno == errno.EBUSY):
+                    raise
+        os.replace(temp_path, path + _SAVE_COPY_SUFFIX)
+        return False
     finally:
         with contextlib.suppress(OSError):
             os.unlink(temp_path)
@@ -379,6 +417,8 @@ def _write_config_file(config, path):
 
     Via a temporary file, so a failed write leaves the old file whole. An
     existing file on Windows is then written in place, which keeps its owner.
+    Until that is done the temporary file stays next to it as a whole copy,
+    see _read_config_file().
     """
     _check_config_path(path)
     if os.path.islink(path):
@@ -398,6 +438,11 @@ def _write_config_file(config, path):
     if not replaced:
         with _open_config_write(path) as f:
             config.write(f)
+            f.flush()
+            os.fsync(f.fileno())
+    # Not after a failed write, which leaves the copy for the next read
+    with contextlib.suppress(OSError):
+        os.unlink(path + _SAVE_COPY_SUFFIX)
 
 
 def init_configuration(*, log=True):
@@ -410,6 +455,9 @@ def init_configuration(*, log=True):
         if log:
             logger.debug('Deleting configuration: %s', bleachbit.options_file)
         os.remove(bleachbit.options_file)
+    # The new file is the beginning of any older copy
+    with contextlib.suppress(OSError):
+        os.unlink(bleachbit.options_file + _SAVE_COPY_SUFFIX)
     _check_config_path(bleachbit.options_file)
     # Exclusive: whatever took the name since the remove is refused, not
     # truncated and given to the user
@@ -902,7 +950,7 @@ class Options:
             # Before reading, so a change during it is not missed
             self._read_stamp = _file_stamp(bleachbit.options_file)
             try:
-                with _open_config_read(bleachbit.options_file) as _file:
+                with _read_config_file(bleachbit.options_file) as _file:
                     self.config.read_file(_file, bleachbit.options_file)
             except FileNotFoundError:
                 if not bleachbit.options_file.startswith('/tmp'):

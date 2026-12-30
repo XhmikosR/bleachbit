@@ -1013,6 +1013,90 @@ expert_mode = True
         self.assertEqual(
             [name for name in os.listdir(self.tempdir) if name.endswith('.tmp')], [])
 
+    def _remove_save_copy_later(self, filename):
+        """Return the name of the copy a save in place keeps meanwhile"""
+        copy = filename + '.save.tmp'
+        self.addCleanup(
+            lambda: os.path.exists(copy) and os.remove(copy))
+        return copy
+
+    def test_interrupted_save_in_place_keeps_whole_copy(self):
+        """A save cut short in place is read back whole, with the keep list"""
+        keep = self.mkdtemp()
+        filename = self._write_private_options_file(
+            '[bleachbit]\n[whitelist/paths]\n'
+            f'0_type = folder\n0_path = {keep}\n')
+        copy = self._remove_save_copy_later(filename)
+        real_replace = os.replace
+
+        def refuse_move_over_file(src, dst, **kwargs):
+            if dst == filename:
+                raise OSError(errno.EBUSY, os.strerror(errno.EBUSY))
+            return real_replace(src, dst, **kwargs)
+
+        o = bleachbit.Options.Options()
+        writes = []
+
+        def write_then_fail(fileobj, *args, _real_write=o.config.write,
+                            **kwargs):
+            writes.append(fileobj)
+            if len(writes) == 1:
+                return _real_write(fileobj, *args, **kwargs)
+            fileobj.write('[bleachbit]\n')
+            raise OSError(errno.ENOSPC, 'No space left on device')
+
+        try:
+            o.set('test_key', 'value')
+            with mock.patch('os.replace', side_effect=refuse_move_over_file), \
+                    mock.patch.object(o.config, 'write',
+                                      side_effect=write_then_fail), \
+                    self.assertLogs('bleachbit.Options', level='ERROR'):
+                o.commit()
+        finally:
+            o.cancel_pending_flush()
+        self.assertEqual(len(writes), 2)
+        with open(filename, 'r', encoding='utf-8-sig') as handle:
+            self.assertEqual(handle.read(), '[bleachbit]\n')
+        self.assertExists(copy)
+
+        with self.assertLogs('bleachbit.Options', level='WARNING'):
+            o = bleachbit.Options.Options()
+        try:
+            self.assertIsNone(o.read_error)
+            self.assertEqual(o.get_whitelist_paths(), [('folder', keep)])
+            self.assertEqual(o.get('test_key'), 'value')
+            # The next save makes the file whole and drops the copy
+            o.commit()
+        finally:
+            o.close()
+        self.assertNotExists(copy)
+        with open(filename, 'r', encoding='utf-8-sig') as handle:
+            self.assertIn(f'0_path = {keep}', handle.read())
+
+    def test_stale_save_copy_is_ignored(self):
+        """A copy from an older save does not replace settings saved since"""
+        keep = self.mkdtemp()
+        filename = self._write_private_options_file(
+            '[bleachbit]\nshred = True\n')
+        copy = self._remove_save_copy_later(filename)
+        self.write_file(copy, (
+            '[bleachbit]\nshred = False\n[whitelist/paths]\n'
+            f'0_type = folder\n0_path = {keep}\n').encode())
+        o = bleachbit.Options.Options()
+        try:
+            self.assertTrue(o.get('shred'))
+            self.assertEqual(o.get_whitelist_paths(), [])
+            o.commit()
+            self.assertNotExists(copy)
+            # A new settings file is the beginning of every older copy
+            self.write_file(copy, b'[bleachbit]\nshred = True\n')
+            with mock.patch.object(bleachbit.Options, 'options', o):
+                bleachbit.Options.init_configuration()
+            self.assertNotExists(copy)
+        finally:
+            o.cancel_pending_flush()
+            o.close()
+
     @common.skipUnlessWindows
     def test_unopenable_file_is_kept_on_windows(self):
         """A file the user cannot open is left alone instead of replaced"""
